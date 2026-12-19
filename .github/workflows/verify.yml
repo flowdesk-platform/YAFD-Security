@@ -1,0 +1,32 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.28"
+          python-version: "3.13"
+      - name: Install and lint
+        run: |
+          uv lock --check
+          uv sync --frozen
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+          uv run --no-sync mypy
+      - name: Test
+        run: |
+          uv run --no-sync pytest -vv --cov=yafd_security --cov-branch --cov-report=term-missing --junitxml="$RUNNER_TEMP/results.xml"
+          python -c "import xml.etree.ElementTree as ET; assert not ET.parse('$RUNNER_TEMP/results.xml').findall('.//skipped')"
+      - run: uv run --no-sync pre-commit run --all-files
+      - name: Smoke test an isolated wheel installation
+        run: |
+          uv build --wheel
+          uv venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl
+          "$RUNNER_TEMP/wheel-env/bin/python" -I -c "from yafd_security.jwt import JWKSVerifier"
